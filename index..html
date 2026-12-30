@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>IDA TV_SetupTV — Админ-панель</title>
+  <style>
+    :root {
+      --bg: #070b14; --card: #10182b; --card-2: #16223b;
+      --border: rgba(148,163,184,.2); --text: #f8fafc; --muted: #94a3b8;
+      --accent: #38bdf8; --accent-2: #2563eb; --ok: #22c55e; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 55%);
+      color: var(--text); padding: 24px 14px 60px;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    h2 { margin: 0 0 12px; font-size: 17px; color: var(--accent); }
+    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0b1220; color: var(--text); font-size: 14px;
+    }
+    .row {
+      display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px;
+      background: var(--card-2); padding: 10px; border-radius: 12px; margin-bottom: 8px;
+    }
+    button {
+      border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 600; cursor: pointer; font-size: 14px;
+    }
+    .btn-add { background: rgba(56,189,248,.18); color: var(--accent); border: 1px solid rgba(56,189,248,.4); }
+    .btn-del { background: rgba(239,68,68,.2); color: #fecaca; }
+    .btn-send { background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; padding: 13px 22px; }
+    .status { margin-top: 12px; padding: 12px; border-radius: 10px; display: none; font-size: 14px; }
+    .ok { display: block; background: rgba(34,197,94,.16); border: 1px solid var(--ok); color: #bbf7d0; }
+    .err { display: block; background: rgba(239,68,68,.16); border: 1px solid var(--err); color: #fecaca; }
+    .checks { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 16px; }
+    .checks label { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin: 0; }
+    .checks input { width: auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>IDA TV_SetupTV — Удалённая отправка</h1>
+      <p>Ссылка на вашу базу Firebase уже подставлена. Введите код устройства с экрана ТВ, добавьте плейлисты и нажмите «Отправить на ТВ».</p>
+      <div class="grid-2">
+        <div>
+          <label>Firebase Database URL (без / в конце)</label>
+          <input id="dbUrl" type="text" />
+        </div>
+        <div>
+          <label>Код устройства клиента (Device ID)</label>
+          <input id="deviceId" type="text" placeholder="Например: 482-915" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Плейлисты (название + ссылка)</h2>
+      <div id="playlistsBox"></div>
+      <button type="button" class="btn-add" onclick="addPlaylistRow('', '')">+ Добавить ещё плейлист</button>
+    </div>
+
+    <div class="card">
+      <h2>Настройки плеера</h2>
+      <div class="grid-2">
+        <div>
+          <label>Пакет плеера</label>
+          <input id="pkg" type="text" value="com.ottplay.ottplay" />
+        </div>
+        <div>
+          <label>EPG URL</label>
+          <input id="epg" type="text" placeholder="https://.../epg.xml.gz" />
+        </div>
+        <div>
+          <label>User-Agent</label>
+          <input id="ua" type="text" placeholder="Televizo/1.9" />
+        </div>
+        <div>
+          <label>Обновление (часов)</label>
+          <input id="refresh" type="text" value="24" />
+        </div>
+        <div>
+          <label>Тип архива</label>
+          <select id="archiveType">
+            <option value="none">Отключён</option>
+            <option value="flussonic">Flussonic</option>
+            <option value="append">Append</option>
+          </select>
+        </div>
+        <div>
+          <label>Длительность архива (дней)</label>
+          <input id="archiveDays" type="text" value="0" />
+        </div>
+      </div>
+
+      <div class="checks">
+        <label><input id="autoLaunch" type="checkbox" checked /> Запускать плеер</label>
+        <label><input id="autoClose" type="checkbox" checked /> Закрывать SetupTV</label>
+        <label><input id="copyClip" type="checkbox" checked /> Копировать «Название — Ссылка»</label>
+      </div>
+
+      <button type="button" class="btn-send" onclick="sendToTv()">Отправить на ТВ</button>
+      <div id="status" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_DB_URL = 'https://ida-tv-setup-default-rtdb.europe-west1.firebasedatabase.app';
+    const dbInput = document.getElementById('dbUrl');
+    const devInput = document.getElementById('deviceId');
+    const box = document.getElementById('playlistsBox');
+    const statusEl = document.getElementById('status');
+
+    dbInput.value = localStorage.getItem('ida_db_url') || DEFAULT_DB_URL;
+    devInput.value = localStorage.getItem('ida_last_dev') || '';
+
+    function addPlaylistRow(name = '', url = '') {
+      const div = document.createElement('div');
+      div.className = 'row';
+      div.innerHTML = `
+        <input type="text" class="p-name" placeholder="Название (например: Плейлист 1)" value="${escapeAttr(name)}" />
+        <input type="text" class="p-url" placeholder="https://.../playlist.m3u" value="${escapeAttr(url)}" />
+        <button type="button" class="btn-del" onclick="this.parentElement.remove()">✕</button>
+      `;
+      box.appendChild(div);
+    }
+
+    function escapeAttr(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    addPlaylistRow('Плейлист 1', '');
+    addPlaylistRow('Плейлист 2', '');
+
+    async function sendToTv() {
+      const dbUrl = dbInput.value.trim().replace(/\/+$/, '');
+      const deviceId = devInput.value.trim();
+      if (!dbUrl || !deviceId) {
+        showStatus('err', 'Укажите Firebase Database URL и код устройства клиента.');
+        return;
+      }
+
+      const rows = [...document.querySelectorAll('#playlistsBox .row')];
+      const playlists = rows.map((r, i) => ({
+        name: r.querySelector('.p-name').value.trim() || `Плейлист ${i + 1}`,
+        url: r.querySelector('.p-url').value.trim()
+      })).filter(p => p.url.length > 0);
+
+      if (playlists.length === 0) {
+        showStatus('err', 'Добавьте хотя бы одну ссылку плейлиста.');
+        return;
+      }
+
+      localStorage.setItem('ida_db_url', dbUrl);
+      localStorage.setItem('ida_last_dev', deviceId);
+
+      const endpoint = `${dbUrl}/devices/${encodeURIComponent(deviceId)}.json`;
+      let currentVersion = 0;
+      try {
+        const resGet = await fetch(endpoint);
+        if (resGet.ok) {
+          const prev = await resGet.json();
+          if (prev && typeof prev.version === 'number') currentVersion = prev.version;
+        }
+      } catch (_) {}
+
+      const payload = {
+        version: currentVersion + 1,
+        updatedAt: Date.now(),
+        playlists,
+        settings: {
+          packageName: document.getElementById('pkg').value.trim() || 'com.ottplay.ottplay',
+          epgUrl: document.getElementById('epg').value.trim(),
+          userAgent: document.getElementById('ua').value.trim(),
+          refreshHours: document.getElementById('refresh').value.trim() || '24',
+          archiveType: document.getElementById('archiveType').value,
+          archiveDays: document.getElementById('archiveDays').value.trim() || '0',
+          autoLaunch: document.getElementById('autoLaunch').checked,
+          autoCloseAfterSend: document.getElementById('autoClose').checked,
+          copyToClipboard: document.getElementById('copyClip').checked
+        }
+      };
+
+      try {
+        const resPut = await fetch(endpoint, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!resPut.ok) throw new Error(`HTTP ${resPut.status}`);
+        showStatus('ok', `Отправлено на ${deviceId} (version ${payload.version}). Телевизор подхватит обновление в течение ~10 сек.`);
+      } catch (e) {
+        showStatus('err', `Ошибка отправки: ${e.message}`);
+      }
+    }
+
+    function showStatus(type, text) {
+      statusEl.className = `status ${type}`;
+      statusEl.textContent = text;
+    }
+  </script>
+</body>
+</html>
